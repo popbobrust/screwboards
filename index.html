@@ -3,9 +3,8 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Plain Board</title>
+    <title>Shared Board</title>
     <style>
-        /* ─── RESET & BASE ─── */
         * {
             box-sizing: border-box;
             margin: 0;
@@ -17,24 +16,34 @@
             padding: 24px;
             min-height: 100vh;
         }
-
-        /* ─── HEADER ─── */
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
         h1 {
             font-size: 24px;
             font-weight: 600;
             color: #172b4d;
-            margin-bottom: 20px;
         }
-
-        /* ─── BOARD (3 columns) ─── */
+        .status {
+            font-size: 13px;
+            color: #5e6c84;
+            background: #ebecf0;
+            padding: 4px 12px;
+            border-radius: 30px;
+        }
+        .status.online {
+            color: #36b37e;
+            background: #e3fcef;
+        }
         .board {
             display: flex;
             gap: 16px;
             align-items: flex-start;
             flex-wrap: wrap;
         }
-
-        /* ─── COLUMN ─── */
         .column {
             background: #ebecf0;
             border-radius: 8px;
@@ -63,14 +72,10 @@
             border-radius: 30px;
             line-height: 20px;
         }
-
-        /* ─── CARD LIST ─── */
         .card-list {
             min-height: 80px;
             padding: 2px 0;
         }
-
-        /* ─── CARD ─── */
         .card {
             background: #ffffff;
             border-radius: 6px;
@@ -104,8 +109,13 @@
         .card .delete-btn:hover {
             color: #eb5a46;
         }
-
-        /* ─── ADD CARD FORM ─── */
+        .card.dragging {
+            opacity: 0.5;
+        }
+        .card-list.drag-over {
+            background: rgba(9, 30, 66, 0.05);
+            border-radius: 6px;
+        }
         .add-card-form {
             display: flex;
             gap: 6px;
@@ -137,26 +147,12 @@
         .add-card-form button:hover {
             background: #0747a6;
         }
-
-        /* ─── EMPTY STATE ─── */
         .empty {
             color: #6b778c;
             font-size: 13px;
             padding: 8px 0 4px 0;
             font-style: italic;
         }
-
-        /* ─── DRAGGING STYLES ─── */
-        .card.dragging {
-            opacity: 0.5;
-            transform: rotate(1deg);
-        }
-        .card-list.drag-over {
-            background: rgba(9, 30, 66, 0.05);
-            border-radius: 6px;
-        }
-
-        /* ─── RESPONSIVE ─── */
         @media (max-width: 600px) {
             .board {
                 flex-direction: column;
@@ -167,72 +163,297 @@
                 min-width: 0;
             }
         }
+
+        /* Join modal */
+        .modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 999;
+        }
+        .modal-box {
+            background: white;
+            padding: 30px 40px;
+            border-radius: 12px;
+            max-width: 400px;
+            width: 90%;
+            text-align: center;
+        }
+        .modal-box h2 {
+            margin-bottom: 8px;
+            color: #172b4d;
+        }
+        .modal-box p {
+            color: #5e6c84;
+            font-size: 14px;
+            margin-bottom: 16px;
+        }
+        .modal-box input {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid #c1c7cd;
+            border-radius: 6px;
+            font-size: 16px;
+            text-align: center;
+            letter-spacing: 4px;
+            font-weight: 600;
+            margin-bottom: 12px;
+            outline: none;
+        }
+        .modal-box input:focus {
+            border-color: #0052cc;
+        }
+        .modal-box button {
+            background: #0052cc;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            padding: 10px 30px;
+            font-size: 16px;
+            font-weight: 500;
+            cursor: pointer;
+            width: 100%;
+        }
+        .modal-box button:hover {
+            background: #0747a6;
+        }
+        .modal-box .error {
+            color: #eb5a46;
+            font-size: 13px;
+            margin-top: 8px;
+            display: none;
+        }
+        .room-code-display {
+            font-size: 13px;
+            color: #5e6c84;
+            background: #ebecf0;
+            padding: 4px 14px;
+            border-radius: 30px;
+            font-weight: 500;
+            letter-spacing: 2px;
+            cursor: pointer;
+            user-select: all;
+        }
+        .room-code-display:hover {
+            background: #d4d8dd;
+        }
     </style>
 </head>
 <body>
 
-    <h1>📋 Plain Board</h1>
-
-    <div class="board" id="board">
-        <!-- Columns are built by JavaScript -->
+    <!-- JOIN MODAL -->
+    <div class="modal" id="joinModal">
+        <div class="modal-box">
+            <h2>🔑 Join a Room</h2>
+            <p>Enter a room code to collaborate with your team</p>
+            <input type="text" id="roomInput" placeholder="e.g. ROBLOX123" maxlength="20" />
+            <button id="joinBtn">Join Room</button>
+            <div class="error" id="errorMsg">Please enter a room code</div>
+        </div>
     </div>
 
-    <script>
-        // ─── DATA ────────────────────────────────────────────────
+    <!-- MAIN APP -->
+    <div id="app" style="display:none;">
+        <div class="header">
+            <h1>📋 <span id="roomLabel">Room</span></h1>
+            <div style="display:flex; gap:10px; align-items:center;">
+                <span class="room-code-display" id="roomCodeDisplay" title="Click to copy">ROOM123</span>
+                <span class="status online" id="statusBadge">● Live</span>
+            </div>
+        </div>
+        <div class="board" id="board"></div>
+    </div>
 
-        // Column keys must match exactly
+    <!-- SUPABASE SDK -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+    <script>
+        // ─── CONFIG ──────────────────────────────────────────────
+        // REPLACE THESE WITH YOUR SUPABASE CREDENTIALS
+        const SUPABASE_URL = 'https://iobybfrnjgxgxgroesmk.supabase.co/rest/v1/';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlvYnliZnJuamd4Z3hncm9lc21rIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc2MTE3NjcsImV4cCI6MjEwMzE4Nzc2N30.exZ11Jnr-t-8AAN491hKPaHYpqZ6iZJ9lOv-ifCEO4o';
+
         const COLUMNS = [
             { id: 'needs-to-be-done', label: 'Needs to be Done' },
             { id: 'working-on', label: 'Working On' },
             { id: 'finished', label: 'Finished' }
         ];
 
-        // ─── STATE ───────────────────────────────────────────────
-
-        let cards = []; // array of { id, text, columnId }
+        // ─── STATE ──────────────────────────────────────────────
+        let roomId = null;
+        let cards = [];
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
         // ─── DOM REFS ────────────────────────────────────────────
-
+        const modal = document.getElementById('joinModal');
+        const roomInput = document.getElementById('roomInput');
+        const joinBtn = document.getElementById('joinBtn');
+        const errorMsg = document.getElementById('errorMsg');
+        const app = document.getElementById('app');
+        const roomLabel = document.getElementById('roomLabel');
+        const roomCodeDisplay = document.getElementById('roomCodeDisplay');
+        const statusBadge = document.getElementById('statusBadge');
         const boardEl = document.getElementById('board');
 
-        // ─── LOCAL STORAGE ──────────────────────────────────────
+        // ─── ROOM JOINING ───────────────────────────────────────
 
-        function loadData() {
-            const stored = localStorage.getItem('plainBoardCards');
-            if (stored) {
-                try {
-                    cards = JSON.parse(stored);
-                    // ensure every card has an id (for old data)
-                    cards = cards.filter(c => c.text && c.text.trim() !== '');
-                    cards = cards.map(c => ({ ...c, id: c.id || 'c-' + Date.now() + '-' + Math.random() }));
-                } catch (_) {
-                    cards = [];
-                }
-            } else {
-                // seed with example cards
-                cards = [
-                    { id: 'c1', text: 'Design main menu', columnId: 'needs-to-be-done' },
-                    { id: 'c2', text: 'Build lobby system', columnId: 'needs-to-be-done' },
-                    { id: 'c3', text: 'Implement sprint', columnId: 'working-on' },
-                    { id: 'c4', text: 'Player animations', columnId: 'working-on' },
-                    { id: 'c5', text: 'Gun mechanics', columnId: 'finished' },
-                ];
+        joinBtn.addEventListener('click', joinRoom);
+        roomInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') joinRoom(); });
+
+        function joinRoom() {
+            const code = roomInput.value.trim().toUpperCase();
+            if (!code) {
+                errorMsg.style.display = 'block';
+                errorMsg.textContent = 'Please enter a room code';
+                return;
             }
-            saveData();
+            errorMsg.style.display = 'none';
+            roomId = code;
+            modal.style.display = 'none';
+            app.style.display = 'block';
+            roomLabel.textContent = code;
+            roomCodeDisplay.textContent = code;
+            roomCodeDisplay.title = 'Click to copy';
+            roomCodeDisplay.onclick = () => {
+                navigator.clipboard?.writeText(code).then(() => {
+                    roomCodeDisplay.textContent = '✅ Copied!';
+                    setTimeout(() => roomCodeDisplay.textContent = code, 2000);
+                });
+            };
+            initBoard();
         }
 
-        function saveData() {
-            localStorage.setItem('plainBoardCards', JSON.stringify(cards));
+        // ─── INIT ─────────────────────────────────────────────────
+
+        async function initBoard() {
+            await loadCards();
+            render();
+            subscribeToChanges();
         }
 
-        // ─── HELPERS ─────────────────────────────────────────────
+        // ─── LOAD CARDS ──────────────────────────────────────────
 
-        function getCardsForColumn(columnId) {
-            return cards.filter(c => c.columnId === columnId);
+        async function loadCards() {
+            try {
+                const { data, error } = await supabase
+                    .from('cards')
+                    .select('*')
+                    .eq('room_id', roomId);
+
+                if (error) throw error;
+                cards = data || [];
+            } catch (err) {
+                console.error('Load error:', err);
+                cards = [];
+            }
         }
 
-        function generateId() {
-            return 'c-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+        // ─── REAL-TIME SUBSCRIPTION ─────────────────────────────
+
+        function subscribeToChanges() {
+            supabase
+                .channel('cards-channel')
+                .on(
+                    'postgres_changes',
+                    {
+                        event: '*',
+                        schema: 'public',
+                        table: 'cards',
+                        filter: `room_id=eq.${roomId}`
+                    },
+                    (payload) => {
+                        console.log('Real-time update:', payload);
+                        handleRealtimeUpdate(payload);
+                    }
+                )
+                .subscribe();
+        }
+
+        function handleRealtimeUpdate(payload) {
+            const { event, new: newCard, old: oldCard } = payload;
+
+            if (event === 'INSERT') {
+                // Check if card already exists (avoid duplicates)
+                if (!cards.find(c => c.id === newCard.id)) {
+                    cards.push(newCard);
+                    render();
+                }
+            } else if (event === 'DELETE') {
+                cards = cards.filter(c => c.id !== oldCard.id);
+                render();
+            } else if (event === 'UPDATE') {
+                const index = cards.findIndex(c => c.id === newCard.id);
+                if (index !== -1) {
+                    cards[index] = newCard;
+                } else {
+                    cards.push(newCard);
+                }
+                render();
+            }
+        }
+
+        // ─── DB OPERATIONS ───────────────────────────────────────
+
+        async function addCardToDB(text, columnId) {
+            const newCard = {
+                id: 'c-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+                text: text,
+                column_id: columnId,
+                room_id: roomId
+            };
+            try {
+                const { error } = await supabase
+                    .from('cards')
+                    .insert([newCard]);
+                if (error) throw error;
+                // Optimistic update
+                cards.push(newCard);
+                render();
+            } catch (err) {
+                console.error('Add error:', err);
+                alert('Failed to add card. Check console.');
+            }
+        }
+
+        async function deleteCardFromDB(cardId) {
+            try {
+                const { error } = await supabase
+                    .from('cards')
+                    .delete()
+                    .eq('id', cardId)
+                    .eq('room_id', roomId);
+                if (error) throw error;
+                // Optimistic update
+                cards = cards.filter(c => c.id !== cardId);
+                render();
+            } catch (err) {
+                console.error('Delete error:', err);
+                alert('Failed to delete card. Check console.');
+            }
+        }
+
+        async function moveCardToColumn(cardId, newColumnId) {
+            try {
+                const { error } = await supabase
+                    .from('cards')
+                    .update({ column_id: newColumnId })
+                    .eq('id', cardId)
+                    .eq('room_id', roomId);
+                if (error) throw error;
+                // Optimistic update
+                const card = cards.find(c => c.id === cardId);
+                if (card) card.column_id = newColumnId;
+                render();
+            } catch (err) {
+                console.error('Move error:', err);
+                alert('Failed to move card. Check console.');
+            }
         }
 
         // ─── RENDER ──────────────────────────────────────────────
@@ -241,14 +462,12 @@
             boardEl.innerHTML = '';
 
             COLUMNS.forEach(col => {
-                const colCards = getCardsForColumn(col.id);
+                const colCards = cards.filter(c => c.column_id === col.id);
 
-                // Column container
                 const colDiv = document.createElement('div');
                 colDiv.className = 'column';
                 colDiv.dataset.columnId = col.id;
 
-                // Header
                 const header = document.createElement('div');
                 header.className = 'column-header';
                 header.innerHTML = `
@@ -257,12 +476,10 @@
                 `;
                 colDiv.appendChild(header);
 
-                // Card list
                 const list = document.createElement('div');
                 list.className = 'card-list';
                 list.dataset.columnId = col.id;
 
-                // Cards
                 if (colCards.length === 0) {
                     const empty = document.createElement('div');
                     empty.className = 'empty';
@@ -277,16 +494,13 @@
 
                 colDiv.appendChild(list);
 
-                // Add card form
+                // Add form
                 const form = document.createElement('form');
                 form.className = 'add-card-form';
-                form.dataset.columnId = col.id;
-
                 const input = document.createElement('input');
                 input.type = 'text';
                 input.placeholder = 'Add a card…';
                 input.required = true;
-
                 const btn = document.createElement('button');
                 btn.type = 'submit';
                 btn.textContent = 'Add';
@@ -295,29 +509,19 @@
                 form.appendChild(btn);
                 colDiv.appendChild(form);
 
-                // ─── EVENT: add card ────────────────────────
                 form.addEventListener('submit', (e) => {
                     e.preventDefault();
                     const text = input.value.trim();
                     if (!text) return;
-
-                    cards.push({
-                        id: generateId(),
-                        text: text,
-                        columnId: col.id
-                    });
-                    saveData();
-                    render();
+                    addCardToDB(text, col.id);
+                    input.value = '';
                 });
 
                 boardEl.appendChild(colDiv);
             });
 
-            // ─── DRAG & DROP SETUP ──────────────────────────────
-            setupDragAndDrop();
+            setupDragDrop();
         }
-
-        // ─── CREATE CARD ELEMENT ────────────────────────────────
 
         function createCardElement(card) {
             const div = document.createElement('div');
@@ -336,16 +540,13 @@
             delBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 if (confirm(`Delete "${card.text}"?`)) {
-                    cards = cards.filter(c => c.id !== card.id);
-                    saveData();
-                    render();
+                    deleteCardFromDB(card.id);
                 }
             });
 
             div.appendChild(textSpan);
             div.appendChild(delBtn);
 
-            // ─── Drag events ──────────────────────────────────
             div.addEventListener('dragstart', (e) => {
                 e.dataTransfer.setData('text/plain', card.id);
                 div.classList.add('dragging');
@@ -359,24 +560,11 @@
             return div;
         }
 
-        // ─── DRAG & DROP (columns) ──────────────────────────────
-
-        function setupDragAndDrop() {
-            const lists = document.querySelectorAll('.card-list');
-
-            lists.forEach(list => {
-                // Remove old listeners by cloning (quick way)
-                // but we just re-run render, so we attach fresh.
-                // We'll use event listeners on the list itself.
-            });
-
-            // Use event delegation on the board
+        function setupDragDrop() {
             boardEl.addEventListener('dragover', (e) => {
-                e.preventDefault(); // required for drop
+                e.preventDefault();
                 const list = e.target.closest('.card-list');
-                if (list) {
-                    list.classList.add('drag-over');
-                }
+                if (list) list.classList.add('drag-over');
             });
 
             boardEl.addEventListener('dragleave', (e) => {
@@ -390,35 +578,62 @@
                 e.preventDefault();
                 const list = e.target.closest('.card-list');
                 if (!list) return;
-
                 list.classList.remove('drag-over');
 
                 const cardId = e.dataTransfer.getData('text/plain');
-                if (!cardId) return;
-
                 const targetColumnId = list.dataset.columnId;
-                if (!targetColumnId) return;
+                if (!cardId || !targetColumnId) return;
 
                 const card = cards.find(c => c.id === cardId);
-                if (!card) return;
+                if (!card || card.column_id === targetColumnId) return;
 
-                // Prevent moving to same column
-                if (card.columnId === targetColumnId) return;
-
-                // Move the card
-                card.columnId = targetColumnId;
-                saveData();
-                render();
+                moveCardToColumn(cardId, targetColumnId);
             });
         }
 
-        // ─── INIT ─────────────────────────────────────────────────
+        // ─── AUTO-RECONNECT ON TAB VISIBILITY ───────────────────
 
-        loadData();
-        render();
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && roomId) {
+                statusBadge.textContent = '● Live';
+                statusBadge.className = 'status online';
+                loadCards().then(render);
+            }
+        });
 
-        // (Optional) Save when page unloads — already saved on each change.
-        console.log('📋 Plain Board ready – data stored in localStorage.');
+        // ─── SEED WITH EXAMPLE CARDS (only if empty) ────────────
+
+        async function seedExampleCards() {
+            const { data } = await supabase
+                .from('cards')
+                .select('id')
+                .eq('room_id', roomId)
+                .limit(1);
+
+            if (data && data.length === 0) {
+                const examples = [
+                    { id: 'ex1', text: 'Design main menu', column_id: 'needs-to-be-done', room_id: roomId },
+                    { id: 'ex2', text: 'Build lobby system', column_id: 'needs-to-be-done', room_id: roomId },
+                    { id: 'ex3', text: 'Implement sprint', column_id: 'working-on', room_id: roomId },
+                    { id: 'ex4', text: 'Player animations', column_id: 'working-on', room_id: roomId },
+                    { id: 'ex5', text: 'Gun mechanics', column_id: 'finished', room_id: roomId },
+                ];
+                await supabase.from('cards').insert(examples);
+                cards = examples;
+                render();
+            }
+        }
+
+        // Override init to seed
+        const originalInit = initBoard;
+        initBoard = async function() {
+            await loadCards();
+            await seedExampleCards();
+            render();
+            subscribeToChanges();
+        };
+
+        console.log('🔑 Shared Board ready!');
     </script>
 
 </body>
