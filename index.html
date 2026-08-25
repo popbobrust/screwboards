@@ -299,14 +299,18 @@
         <div class="board" id="board"></div>
     </div>
 
-    <!-- SUPABASE SDK -->
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <!-- SUPABASE SDK - Load once -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2">
+    </script>
 
     <script>
         // ─── ⚠️ REPLACE WITH YOUR SUPABASE CREDENTIALS ──────────
         const SUPABASE_URL = 'https://iobybfrnjgxgxgroesmk.supabase.co';
         const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlvYnliZnJuamd4Z3hncm9lc21rIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc2MTE3NjcsImV4cCI6MjEwMzE4Nzc2N30.exZ11Jnr-t-8AAN491hKPaHYpqZ6iZJ9lOv-ifCEO4o';
         // ──────────────────────────────────────────────────────────
+
+        // Use a different variable name to avoid conflicts
+        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
         const COLUMNS = [
             { id: 'needs-to-be-done', label: 'Needs to be Done' },
@@ -319,8 +323,7 @@
         let cards = [];
         let isSubscribed = false;
         let channel = null;
-
-        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        let isInitialized = false;
 
         // ─── DOM REFS ────────────────────────────────────────────
         const modal = document.getElementById('joinModal');
@@ -337,7 +340,6 @@
 
         joinBtn.addEventListener('click', joinRoom);
         roomInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') joinRoom(); });
-        // Auto-focus on load
         window.addEventListener('load', () => roomInput.focus());
 
         async function joinRoom() {
@@ -352,33 +354,30 @@
             errorMsg.classList.remove('show');
 
             try {
-                // Test connection to Supabase
-                const { error } = await supabase
+                // Test connection
+                const { error } = await supabaseClient
                     .from('cards')
                     .select('id')
                     .limit(1);
 
                 if (error) {
-                    console.error('Supabase connection error:', error);
-                    showError('⚠️ Failed to connect. Check your Supabase URL and anon key.');
+                    console.error('Supabase error:', error);
+                    showError('⚠️ Failed to connect. Check URL and anon key.');
                     joinBtn.disabled = false;
                     joinBtn.textContent = 'Join Room';
                     return;
                 }
 
-                // All good — join the room
                 roomId = code;
                 modal.style.display = 'none';
                 app.style.display = 'block';
                 roomLabel.textContent = code;
                 roomCodeDisplay.textContent = code;
-                roomCodeDisplay.title = 'Click to copy';
                 roomCodeDisplay.onclick = () => {
                     navigator.clipboard?.writeText(code).then(() => {
                         roomCodeDisplay.textContent = '✅ Copied!';
                         setTimeout(() => roomCodeDisplay.textContent = code, 2000);
                     }).catch(() => {
-                        // Fallback
                         const range = document.createRange();
                         range.selectNode(roomCodeDisplay);
                         window.getSelection().removeAllRanges();
@@ -407,6 +406,9 @@
         // ─── INIT ─────────────────────────────────────────────────
 
         async function initBoard() {
+            if (isInitialized) return;
+            isInitialized = true;
+
             setStatus('Connecting...', 'offline');
             await loadCards();
             render();
@@ -423,7 +425,7 @@
 
         async function loadCards() {
             try {
-                const { data, error } = await supabase
+                const { data, error } = await supabaseClient
                     .from('cards')
                     .select('*')
                     .eq('room_id', roomId)
@@ -431,7 +433,7 @@
 
                 if (error) throw error;
                 cards = data || [];
-                console.log(`📋 Loaded ${cards.length} cards for room "${roomId}"`);
+                console.log(`📋 Loaded ${cards.length} cards for "${roomId}"`);
             } catch (err) {
                 console.error('Load error:', err);
                 cards = [];
@@ -448,23 +450,22 @@
             }
 
             try {
-                channel = supabase
+                channel = supabaseClient
                     .channel('cards-channel-' + roomId)
                     .on(
-                        'postgres_changes',
-                        {
+                        'postgres_changes', {
                             event: '*',
                             schema: 'public',
                             table: 'cards',
                             filter: `room_id=eq.${roomId}`
                         },
                         (payload) => {
-                            console.log('🔄 Real-time update:', payload.event, payload.new || payload.old);
+                            console.log('🔄 Update:', payload.event);
                             handleRealtimeUpdate(payload);
                         }
                     )
                     .subscribe((status) => {
-                        console.log('📡 Subscription status:', status);
+                        console.log('📡 Subscription:', status);
                         if (status === 'SUBSCRIBED') {
                             isSubscribed = true;
                             setStatus('Live', 'online');
@@ -517,22 +518,21 @@
                 room_id: roomId
             };
             try {
-                const { error } = await supabase
+                const { error } = await supabaseClient
                     .from('cards')
                     .insert([newCard]);
                 if (error) throw error;
-                // Optimistic update
                 cards.push(newCard);
                 render();
             } catch (err) {
                 console.error('Add error:', err);
-                alert('Failed to add card. Check console.');
+                alert('Failed to add card.');
             }
         }
 
         async function deleteCardFromDB(cardId) {
             try {
-                const { error } = await supabase
+                const { error } = await supabaseClient
                     .from('cards')
                     .delete()
                     .eq('id', cardId)
@@ -548,7 +548,7 @@
 
         async function moveCardToColumn(cardId, newColumnId) {
             try {
-                const { error } = await supabase
+                const { error } = await supabaseClient
                     .from('cards')
                     .update({ column_id: newColumnId })
                     .eq('id', cardId)
@@ -577,10 +577,8 @@
 
                 const header = document.createElement('div');
                 header.className = 'column-header';
-                header.innerHTML = `
-                    ${col.label}
-                    <span class="count">${colCards.length}</span>
-                `;
+                header.innerHTML =
+                    `${col.label} <span class="count">${colCards.length}</span>`;
                 colDiv.appendChild(header);
 
                 const list = document.createElement('div');
@@ -641,7 +639,6 @@
             const delBtn = document.createElement('button');
             delBtn.className = 'delete-btn';
             delBtn.textContent = '✕';
-            delBtn.title = 'Delete card';
 
             delBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
@@ -701,7 +698,7 @@
 
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible' && roomId) {
-                console.log('👀 Tab visible — rechecking connection');
+                console.log('👀 Tab visible — rechecking');
                 loadCards().then(render);
                 if (!isSubscribed) {
                     subscribeToChanges();
@@ -709,8 +706,8 @@
             }
         });
 
-        console.log('🔑 Shared Board loaded');
-        console.log('ℹ️  Enter any room code to start collaborating');
+        console.log('🔑 Shared Board ready!');
+        console.log('ℹ️  Enter any room code to start');
     </script>
 
 </body>
