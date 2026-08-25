@@ -21,6 +21,8 @@
             justify-content: space-between;
             align-items: center;
             margin-bottom: 20px;
+            flex-wrap: wrap;
+            gap: 10px;
         }
         h1 {
             font-size: 24px;
@@ -37,6 +39,25 @@
         .status.online {
             color: #36b37e;
             background: #e3fcef;
+        }
+        .status.offline {
+            color: #eb5a46;
+            background: #fde8e5;
+        }
+        .room-code-display {
+            font-size: 13px;
+            color: #172b4d;
+            background: #ebecf0;
+            padding: 4px 14px;
+            border-radius: 30px;
+            font-weight: 600;
+            letter-spacing: 2px;
+            cursor: pointer;
+            user-select: all;
+            font-family: monospace;
+        }
+        .room-code-display:hover {
+            background: #d4d8dd;
         }
         .board {
             display: flex;
@@ -164,7 +185,7 @@
             }
         }
 
-        /* Join modal */
+        /* Modal */
         .modal {
             position: fixed;
             top: 0;
@@ -205,6 +226,7 @@
             font-weight: 600;
             margin-bottom: 12px;
             outline: none;
+            text-transform: uppercase;
         }
         .modal-box input:focus {
             border-color: #0052cc;
@@ -223,25 +245,32 @@
         .modal-box button:hover {
             background: #0747a6;
         }
+        .modal-box button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
         .modal-box .error {
             color: #eb5a46;
             font-size: 13px;
             margin-top: 8px;
             display: none;
         }
-        .room-code-display {
-            font-size: 13px;
-            color: #5e6c84;
-            background: #ebecf0;
-            padding: 4px 14px;
-            border-radius: 30px;
-            font-weight: 500;
-            letter-spacing: 2px;
-            cursor: pointer;
-            user-select: all;
+        .modal-box .error.show {
+            display: block;
         }
-        .room-code-display:hover {
-            background: #d4d8dd;
+        .loading-spinner {
+            display: inline-block;
+            width: 16px;
+            height: 16px;
+            border: 2px solid #fff;
+            border-top-color: transparent;
+            border-radius: 50%;
+            animation: spin 0.6s linear infinite;
+        }
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
         }
     </style>
 </head>
@@ -251,10 +280,10 @@
     <div class="modal" id="joinModal">
         <div class="modal-box">
             <h2>🔑 Join a Room</h2>
-            <p>Enter a room code to collaborate with your team</p>
-            <input type="text" id="roomInput" placeholder="e.g. ROBLOX123" maxlength="20" />
+            <p>Enter any room code to collaborate<br /><small style="color:#6b778c;">(e.g. ROBLOX, TEAM1, DEV)</small></p>
+            <input type="text" id="roomInput" placeholder="Enter room code" maxlength="30" />
             <button id="joinBtn">Join Room</button>
-            <div class="error" id="errorMsg">Please enter a room code</div>
+            <div class="error" id="errorMsg"></div>
         </div>
     </div>
 
@@ -262,8 +291,8 @@
     <div id="app" style="display:none;">
         <div class="header">
             <h1>📋 <span id="roomLabel">Room</span></h1>
-            <div style="display:flex; gap:10px; align-items:center;">
-                <span class="room-code-display" id="roomCodeDisplay" title="Click to copy">ROOM123</span>
+            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                <span class="room-code-display" id="roomCodeDisplay" title="Click to copy">ROOM</span>
                 <span class="status online" id="statusBadge">● Live</span>
             </div>
         </div>
@@ -274,10 +303,10 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
     <script>
-        // ─── CONFIG ──────────────────────────────────────────────
-        // REPLACE THESE WITH YOUR SUPABASE CREDENTIALS
-        const SUPABASE_URL = 'https://iobybfrnjgxgxgroesmk.supabase.co/rest/v1/';
+        // ─── ⚠️ REPLACE WITH YOUR SUPABASE CREDENTIALS ──────────
+        const SUPABASE_URL = 'https://iobybfrnjgxgxgroesmk.supabase.co';
         const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlvYnliZnJuamd4Z3hncm9lc21rIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc2MTE3NjcsImV4cCI6MjEwMzE4Nzc2N30.exZ11Jnr-t-8AAN491hKPaHYpqZ6iZJ9lOv-ifCEO4o';
+        // ──────────────────────────────────────────────────────────
 
         const COLUMNS = [
             { id: 'needs-to-be-done', label: 'Needs to be Done' },
@@ -288,6 +317,9 @@
         // ─── STATE ──────────────────────────────────────────────
         let roomId = null;
         let cards = [];
+        let isSubscribed = false;
+        let channel = null;
+
         const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
         // ─── DOM REFS ────────────────────────────────────────────
@@ -305,36 +337,86 @@
 
         joinBtn.addEventListener('click', joinRoom);
         roomInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') joinRoom(); });
+        // Auto-focus on load
+        window.addEventListener('load', () => roomInput.focus());
 
-        function joinRoom() {
+        async function joinRoom() {
             const code = roomInput.value.trim().toUpperCase();
             if (!code) {
-                errorMsg.style.display = 'block';
-                errorMsg.textContent = 'Please enter a room code';
+                showError('Please enter a room code');
                 return;
             }
-            errorMsg.style.display = 'none';
-            roomId = code;
-            modal.style.display = 'none';
-            app.style.display = 'block';
-            roomLabel.textContent = code;
-            roomCodeDisplay.textContent = code;
-            roomCodeDisplay.title = 'Click to copy';
-            roomCodeDisplay.onclick = () => {
-                navigator.clipboard?.writeText(code).then(() => {
-                    roomCodeDisplay.textContent = '✅ Copied!';
-                    setTimeout(() => roomCodeDisplay.textContent = code, 2000);
-                });
-            };
-            initBoard();
+
+            joinBtn.disabled = true;
+            joinBtn.innerHTML = '<span class="loading-spinner"></span> Joining...';
+            errorMsg.classList.remove('show');
+
+            try {
+                // Test connection to Supabase
+                const { error } = await supabase
+                    .from('cards')
+                    .select('id')
+                    .limit(1);
+
+                if (error) {
+                    console.error('Supabase connection error:', error);
+                    showError('⚠️ Failed to connect. Check your Supabase URL and anon key.');
+                    joinBtn.disabled = false;
+                    joinBtn.textContent = 'Join Room';
+                    return;
+                }
+
+                // All good — join the room
+                roomId = code;
+                modal.style.display = 'none';
+                app.style.display = 'block';
+                roomLabel.textContent = code;
+                roomCodeDisplay.textContent = code;
+                roomCodeDisplay.title = 'Click to copy';
+                roomCodeDisplay.onclick = () => {
+                    navigator.clipboard?.writeText(code).then(() => {
+                        roomCodeDisplay.textContent = '✅ Copied!';
+                        setTimeout(() => roomCodeDisplay.textContent = code, 2000);
+                    }).catch(() => {
+                        // Fallback
+                        const range = document.createRange();
+                        range.selectNode(roomCodeDisplay);
+                        window.getSelection().removeAllRanges();
+                        window.getSelection().addRange(range);
+                        document.execCommand('copy');
+                        roomCodeDisplay.textContent = '✅ Copied!';
+                        setTimeout(() => roomCodeDisplay.textContent = code, 2000);
+                    });
+                };
+
+                await initBoard();
+
+            } catch (err) {
+                console.error('Join error:', err);
+                showError('⚠️ ' + err.message);
+                joinBtn.disabled = false;
+                joinBtn.textContent = 'Join Room';
+            }
+        }
+
+        function showError(msg) {
+            errorMsg.textContent = msg;
+            errorMsg.classList.add('show');
         }
 
         // ─── INIT ─────────────────────────────────────────────────
 
         async function initBoard() {
+            setStatus('Connecting...', 'offline');
             await loadCards();
             render();
             subscribeToChanges();
+            setStatus('Live', 'online');
+        }
+
+        function setStatus(text, className) {
+            statusBadge.textContent = '● ' + text;
+            statusBadge.className = 'status ' + className;
         }
 
         // ─── LOAD CARDS ──────────────────────────────────────────
@@ -344,42 +426,69 @@
                 const { data, error } = await supabase
                     .from('cards')
                     .select('*')
-                    .eq('room_id', roomId);
+                    .eq('room_id', roomId)
+                    .order('created_at', { ascending: true });
 
                 if (error) throw error;
                 cards = data || [];
+                console.log(`📋 Loaded ${cards.length} cards for room "${roomId}"`);
             } catch (err) {
                 console.error('Load error:', err);
                 cards = [];
+                setStatus('Error loading', 'offline');
             }
         }
 
         // ─── REAL-TIME SUBSCRIPTION ─────────────────────────────
 
         function subscribeToChanges() {
-            supabase
-                .channel('cards-channel')
-                .on(
-                    'postgres_changes',
-                    {
-                        event: '*',
-                        schema: 'public',
-                        table: 'cards',
-                        filter: `room_id=eq.${roomId}`
-                    },
-                    (payload) => {
-                        console.log('Real-time update:', payload);
-                        handleRealtimeUpdate(payload);
-                    }
-                )
-                .subscribe();
+            if (isSubscribed) {
+                console.log('Already subscribed');
+                return;
+            }
+
+            try {
+                channel = supabase
+                    .channel('cards-channel-' + roomId)
+                    .on(
+                        'postgres_changes',
+                        {
+                            event: '*',
+                            schema: 'public',
+                            table: 'cards',
+                            filter: `room_id=eq.${roomId}`
+                        },
+                        (payload) => {
+                            console.log('🔄 Real-time update:', payload.event, payload.new || payload.old);
+                            handleRealtimeUpdate(payload);
+                        }
+                    )
+                    .subscribe((status) => {
+                        console.log('📡 Subscription status:', status);
+                        if (status === 'SUBSCRIBED') {
+                            isSubscribed = true;
+                            setStatus('Live', 'online');
+                        } else if (status === 'CHANNEL_ERROR') {
+                            setStatus('Reconnecting...', 'offline');
+                            setTimeout(() => {
+                                if (channel) {
+                                    channel.unsubscribe();
+                                    isSubscribed = false;
+                                    subscribeToChanges();
+                                }
+                            }, 3000);
+                        }
+                    });
+            } catch (err) {
+                console.error('Subscribe error:', err);
+                setStatus('Connection error', 'offline');
+            }
         }
 
         function handleRealtimeUpdate(payload) {
             const { event, new: newCard, old: oldCard } = payload;
 
             if (event === 'INSERT') {
-                // Check if card already exists (avoid duplicates)
                 if (!cards.find(c => c.id === newCard.id)) {
                     cards.push(newCard);
                     render();
@@ -402,7 +511,7 @@
 
         async function addCardToDB(text, columnId) {
             const newCard = {
-                id: 'c-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+                id: 'c-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
                 text: text,
                 column_id: columnId,
                 room_id: roomId
@@ -429,12 +538,11 @@
                     .eq('id', cardId)
                     .eq('room_id', roomId);
                 if (error) throw error;
-                // Optimistic update
                 cards = cards.filter(c => c.id !== cardId);
                 render();
             } catch (err) {
                 console.error('Delete error:', err);
-                alert('Failed to delete card. Check console.');
+                alert('Failed to delete card.');
             }
         }
 
@@ -446,13 +554,12 @@
                     .eq('id', cardId)
                     .eq('room_id', roomId);
                 if (error) throw error;
-                // Optimistic update
                 const card = cards.find(c => c.id === cardId);
                 if (card) card.column_id = newColumnId;
                 render();
             } catch (err) {
                 console.error('Move error:', err);
-                alert('Failed to move card. Check console.');
+                alert('Failed to move card.');
             }
         }
 
@@ -494,7 +601,6 @@
 
                 colDiv.appendChild(list);
 
-                // Add form
                 const form = document.createElement('form');
                 form.className = 'add-card-form';
                 const input = document.createElement('input');
@@ -591,49 +697,20 @@
             });
         }
 
-        // ─── AUTO-RECONNECT ON TAB VISIBILITY ───────────────────
+        // ─── AUTO-RECONNECT ─────────────────────────────────────
 
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible' && roomId) {
-                statusBadge.textContent = '● Live';
-                statusBadge.className = 'status online';
+                console.log('👀 Tab visible — rechecking connection');
                 loadCards().then(render);
+                if (!isSubscribed) {
+                    subscribeToChanges();
+                }
             }
         });
 
-        // ─── SEED WITH EXAMPLE CARDS (only if empty) ────────────
-
-        async function seedExampleCards() {
-            const { data } = await supabase
-                .from('cards')
-                .select('id')
-                .eq('room_id', roomId)
-                .limit(1);
-
-            if (data && data.length === 0) {
-                const examples = [
-                    { id: 'ex1', text: 'Design main menu', column_id: 'needs-to-be-done', room_id: roomId },
-                    { id: 'ex2', text: 'Build lobby system', column_id: 'needs-to-be-done', room_id: roomId },
-                    { id: 'ex3', text: 'Implement sprint', column_id: 'working-on', room_id: roomId },
-                    { id: 'ex4', text: 'Player animations', column_id: 'working-on', room_id: roomId },
-                    { id: 'ex5', text: 'Gun mechanics', column_id: 'finished', room_id: roomId },
-                ];
-                await supabase.from('cards').insert(examples);
-                cards = examples;
-                render();
-            }
-        }
-
-        // Override init to seed
-        const originalInit = initBoard;
-        initBoard = async function() {
-            await loadCards();
-            await seedExampleCards();
-            render();
-            subscribeToChanges();
-        };
-
-        console.log('🔑 Shared Board ready!');
+        console.log('🔑 Shared Board loaded');
+        console.log('ℹ️  Enter any room code to start collaborating');
     </script>
 
 </body>
